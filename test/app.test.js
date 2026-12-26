@@ -179,6 +179,22 @@ test('входящие: молчание и обрыв связи не веша�
   assert.match((await inbox({ username: 'bad' })).hint, /логин или пароль/);
 });
 
+test('коды ошибок для CRM: чтение ящика', async () => {
+  assert.equal((await inbox({ username: 'hang' })).error, 'IMAP_READ_FAILED');
+  assert.equal((await inbox({ imapPort: 1 })).error, 'IMAP_READ_FAILED');
+  assert.match((await inbox({ username: 'bad' })).error, /^IMAP_AUTH_FAILED: .*Invalid credentials/);
+  assert.match((await inbox({ limit: 0 })).error, /limit/);
+});
+
+test('коды ошибок для CRM: ушло ли письмо', async () => {
+  assert.equal((await send({ subject: 'lost-ack' })).uncertain, true);
+  assert.equal((await send({ subject: 'spam' })).uncertain, false);
+  assert.equal((await send({}, { port: 1 })).uncertain, false);
+  assert.equal((await send({}, { host: '127.0.0.1' })).uncertain, false);
+  assert.equal((await send({}, { port: plainSmtp.port })).uncertain, false);
+  assert.equal((await send({ text: { path: 'x' } })).uncertain, false);
+});
+
 test('подсказки соответствуют ошибкам', () => {
   assert.match(smtpHint(new Error('Connection timeout')), /время ожидания/);
   assert.match(smtpHint(new Error('Greeting never received')), /время ожидания/);

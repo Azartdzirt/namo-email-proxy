@@ -1,6 +1,6 @@
 {
   "name": "namo-email-proxy",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Stateless SMTP relay + IMAP reader for Namo CRM",
   "main": "index.js",
   "scripts": {

@@ -44,6 +44,9 @@ async function smtpServer(pair, { starttls = true } = {}) {
     onLines(socket, (line) => {
       if (mail !== null) {
         if (line !== '.') { mail += `${line}\n`; return; }
+        // Связь пропала после передачи письма: отправитель не знает, принято ли оно
+        if (mail.includes('Subject: lost-ack')) { socket.destroy(); return; }
+        if (mail.includes('Subject: spam')) { mail = null; socket.write('550 rejected\r\n'); return; }
         state.mails.push(mail);
         mail = null;
         socket.write('250 ok\r\n');
