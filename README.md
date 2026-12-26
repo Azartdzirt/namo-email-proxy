@@ -2,8 +2,8 @@
 
 Stateless SMTP-relay + IMAP-reader для Namo Space CRM.
 
-Cloudflare Workers **не умеют** открывать сырые TCP-сокеты (SMTP/IMAP), поэтому
-отправка и приём почты идут через этот маленький Node-сервис. Он **не хранит**
+Отправка и приём почты CRM (Cloudflare Workers) идут через этот маленький
+Node-сервис, который говорит по SMTP и IMAP. Он **не хранит**
 никаких данных: CRM передаёт логин/пароль/хост в теле каждого запроса, сервис
 делает подключение и сразу его закрывает.
 
@@ -27,14 +27,36 @@ Cloudflare Workers **не умеют** открывать сырые TCP-сок�
 ```json
 {
   "smtpConfig": { "host": "smtp.yandex.ru", "port": 465, "user": "a@b.ru", "pass": "***", "from": "a@b.ru", "fromName": "Имя" },
-  "to": "client@x.ru", "subject": "Тема", "html": "<b>Привет</b>", "text": "Привет", "replyTo": "a@b.ru"
+  "to": "client@x.ru", "cc": ["boss@x.ru"], "bcc": "archive@b.ru",
+  "subject": "Тема", "html": "<b>Привет</b>", "text": "Привет", "replyTo": "a@b.ru",
+  "attachments": [{ "filename": "invoice.pdf", "content": "<base64>", "contentType": "application/pdf" }]
 }
 ```
+`to`, `cc`, `bcc` — строка или массив строк. Весь запрос — до 25 МБ
+(base64 увеличивает вложения примерно на треть).
 
 ### `/api/inbox`
 ```json
-{ "imapHost": "imap.yandex.ru", "imapPort": 993, "username": "a@b.ru", "password": "***", "limit": 50 }
+{ "imapHost": "imap.yandex.ru", "imapPort": 993, "username": "a@b.ru", "password": "***", "limit": 50, "since": "2026-01-01" }
 ```
+`limit` — от 1 до 500, по умолчанию 50. Возвращаются последние письма, старые первыми:
+```json
+{
+  "ok": true, "hasMore": true, "uidValidity": "7",
+  "emails": [{
+    "uid": 101, "messageId": "<...>", "from": "...", "to": "...", "subject": "...", "date": "...",
+    "html": "...", "text": "...", "truncated": false,
+    "attachments": [{ "filename": "a.pdf", "contentType": "application/pdf", "size": 1234 }]
+  }]
+}
+```
+- `hasMore: true` — есть более старые письма. Повторите запрос с `beforeUid`,
+  равным `uid` первого письма, чтобы их дочитать.
+- `attachments` — только описание, без содержимого.
+- `truncated: true` — письмо больше 10 МБ, прочитано только начало.
+- `html` отдаётся как есть. **CRM обязана очищать его перед показом.**
+
+Ошибки приходят как `{ "ok": false, "error": "...", "hint": "..." }`.
 
 ## Деплой на Render (в один клик)
 
@@ -43,8 +65,8 @@ Cloudflare Workers **не умеют** открывать сырые TCP-сок�
 3. Render прочитает `render.yaml` и всё настроит сам → нажмите **Apply**.
 4. Через ~2 минуты сервис поднимется. Скопируйте его URL
    (вида `https://namo-email-proxy.onrender.com`).
-5. Сообщите мне этот URL — я пропишу `EMAIL_PROXY_URL` и `EMAIL_PROXY_SECRET`
-   в проде CRM, и почта заработает.
+5. Пропишите в CRM `EMAIL_PROXY_URL` (этот URL) и `EMAIL_PROXY_SECRET`
+   (значение `PROXY_SECRET` из раздела Environment в Render).
 
 ### ⚠️ Про бесплатный тариф Render
 Free-план **засыпает после 15 минут** без запросов. Первый запрос после сна
@@ -55,13 +77,20 @@ Free-план **засыпает после 15 минут** без запрос�
 ## Локальный запуск / другой хостинг (VPS)
 
 ```bash
-npm install
+npm ci
 PROXY_SECRET=ваш_секрет PORT=3025 npm start
 # healthcheck:
 curl http://localhost:3025/health
 ```
 
-Переменные окружения:
+Нужен Node.js 22 или новее. Тесты: `npm test` (нужен `openssl`).
+
+Переменные окружения (можно задать в `.env` рядом с `index.js`):
 - `PROXY_SECRET` (обязательна) — секрет, совпадает с `EMAIL_PROXY_SECRET` в CRM.
 - `PORT` — порт (Render задаёт сам; локально по умолчанию 3025).
 - `BIND_HOST` — интерфейс (по умолчанию `0.0.0.0`; за nginx можно `127.0.0.1`).
+- `INSECURE_TLS_HOSTS` — почтовые хосты через запятую, для которых сертификат
+  не проверяется (корпоративные серверы с самоподписанным сертификатом).
+- `ALLOW_PRIVATE_HOSTS` — почтовые хосты через запятую, которым можно находиться
+  во внутренней сети. Остальные внутренние адреса запрещены.
+- `IMAP_DEADLINE_MS` — общий лимит времени на `/api/inbox` (по умолчанию 90000).

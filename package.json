@@ -1,16 +1,20 @@
 {
   "name": "namo-email-proxy",
-  "version": "2.0.0",
-  "description": "Stateless SMTP relay for Namo CRM",
+  "version": "3.0.0",
+  "description": "Stateless SMTP relay + IMAP reader for Namo CRM",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "pm2": "pm2 start index.js --name email-proxy"
+    "pm2": "pm2 start index.js --name email-proxy",
+    "test": "node --test"
   },
   "dependencies": {
-    "express": "^4.18.2",
-    "imap": "^0.8.19",
-    "mailparser": "^3.9.12",
-    "nodemailer": "^6.9.9"
+    "express": "^4.22.3",
+    "imapflow": "^2.15.2",
+    "mailparser": "^3.15.13",
+    "nodemailer": "^11.3.0"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }
