@@ -13,6 +13,7 @@ const { sendMail, verifySmtp } = require('./smtp');
 const { fetchInbox } = require('./imap');
 const { BadRequest, requireString, optionalString } = require('./validate');
 const { smtpHint, imapHint } = require('./hints');
+const { inboxError, sendError } = require('./errors');
 const { version } = require('./package.json');
 
 // Совпадает с client_max_body_size в nginx-emailproxy.conf
@@ -55,7 +56,8 @@ function createApp({ secret }) {
   app.use('/api', express.json({ limit: BODY_LIMIT }));
 
   // Общая обёртка: лог, успешный ответ, ошибка с подсказкой.
-  function handle(name, failStatus, hintFor, action) {
+  // describe переводит ошибку в поля ответа, на которые опирается CRM.
+  function handle(name, failStatus, hintFor, action, describe = (err) => ({ error: err.message })) {
     return async (req, res) => {
       const body = req.body || {};
       const host = body.smtpConfig?.host || body.imapHost;
@@ -67,12 +69,12 @@ function createApp({ secret }) {
       } catch (err) {
         console.error(`${prefix} error: ${redact(err.message)}`);
         const status = err instanceof BadRequest ? 400 : failStatus;
-        res.status(status).json({ ok: false, error: err.message, hint: hintFor(err) });
+        res.status(status).json({ ok: false, ...describe(err), hint: hintFor(err) });
       }
     };
   }
 
-  app.post('/api/send', handle('send', 500, smtpHint, sendMail));
+  app.post('/api/send', handle('send', 500, smtpHint, sendMail, sendError));
 
   app.post('/api/verify', handle('verify', 400, smtpHint, async (body) => {
     await verifySmtp(body);
@@ -87,7 +89,7 @@ function createApp({ secret }) {
     limit: body.limit,
     since: optionalString(body.since, 'since'),
     beforeUid: body.beforeUid,
-  })));
+  }), inboxError));
 
   // Ошибки разбора тела (битый JSON, слишком большое письмо) — тоже в JSON
   app.use((err, req, res, next) => {
